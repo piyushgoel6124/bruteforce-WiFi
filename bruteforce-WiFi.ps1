@@ -1,4 +1,4 @@
-﻿# Brute-Force WiFi - Password Testing Tool
+# Brute-Force WiFi - Password Testing Tool
 # Version 1.0
 # Tested on: Windows 10 LTSC
 # Requires: Windows, PowerShell, Admin Rights, Wireless Adapter
@@ -904,9 +904,23 @@ function Generate-PasswordList {
         }
     }
 
-    # Load common passwords (use as-is)
+    # Load common passwords (use as-is; fetch in-memory from GitHub if not on disk)
+    $commonPasswords = $null
     if (Test-Path $CONFIG.CommonPasswordFile) {
         $commonPasswords = Get-Content $CONFIG.CommonPasswordFile
+    }
+    else {
+        try {
+            $rawCommon = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/piyushgoel6124/bruteforce-WiFi/main/common_passwords.txt" -ErrorAction Stop
+            if ($rawCommon) {
+                $commonPasswords = $rawCommon -split "`r?`n"
+            }
+        }
+        catch {
+            Write-Log "Failed to fetch common_passwords.txt from GitHub: $_" "WARNING" $LogFile $DebugFile
+        }
+    }
+    if ($commonPasswords) {
         foreach ($pass in $commonPasswords) {
             if ($pass.Length -ge 8 -and $pass.Length -le 63) {
                 [void]$passwords.Add($pass)
@@ -1278,7 +1292,7 @@ function Start-WifiCrack {
         } while ($true)
         }
 
-        $targets = foreach ($idx in $selectedIndices) {
+        $targets = @(foreach ($idx in $selectedIndices) {
             $net = $networks[$idx]
             $sec = Get-NetworkSecurityType -SSID $net.SSID -AdapterInfo $selectedAdapter
             [pscustomobject]@{
@@ -1286,7 +1300,7 @@ function Start-WifiCrack {
                 Signal   = $net.Signal
                 Security = $sec
             }
-        }
+        })
 
         # Display target information
         Write-Host "`nTarget Networks ($($targets.Count) selected):" -ForegroundColor Cyan
@@ -1329,11 +1343,6 @@ function Start-WifiCrack {
         $baseSsid = ($targets | ForEach-Object { $_.SSID } | Sort-Object Length -Descending | Select-Object -First 1)
         $passwords = Generate-PasswordList -SSID $baseSsid -LogFile $primaryPaths.LogFile -DebugFile $primaryPaths.DebugFile -WrongPasswords ([System.Collections.Generic.HashSet[string]]::new())
 
-        if ($passwords.Count -eq 0) {
-            Write-Host "No valid passwords generated for testing" -ForegroundColor Red
-            return
-        }
-
         # Build per-network candidate queues:
         # - the network name itself is checked exactly once per network
         # - networks named "Airtel_*" also get the air***** pattern set (each * a
@@ -1373,6 +1382,11 @@ function Start-WifiCrack {
         foreach ($ns in $networkStates) {
             $totalAttemptsPlanned += $ns.Passwords.Count
             if ($ns.Passwords.Count -gt $maxQueue) { $maxQueue = $ns.Passwords.Count }
+        }
+
+        if ($totalAttemptsPlanned -eq 0) {
+            Write-Host "No valid passwords generated for testing" -ForegroundColor Red
+            return
         }
 
         Write-Host "`nStarting password test..." -ForegroundColor Cyan
