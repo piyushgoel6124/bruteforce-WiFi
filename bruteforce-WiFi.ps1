@@ -842,17 +842,12 @@ function Generate-PasswordList {
 
     Write-Log "Generating optimized password list for SSID: $SSID" "INFO" $LogFile $DebugFile
     $passwords = [System.Collections.Generic.List[string]]::new()
-    
-    # SSID-based patterns (all lowercase for better real-world alignment)
-    $words = $SSID -split '\s+'
-    $combinedNoSpace = ($words -join "").ToLower()
-    
-    # Base patterns (all lowercase)
-    $basePatterns = @(
-        $combinedNoSpace,
-        ($words[0]).ToLower(),
-        ($words[-1]).ToLower()
-    ) | Where-Object { $_ -and $_.Length -ge 3 }
+
+    # Name check only once: try the WiFi name itself as the password
+    $ssidAsPassword = $SSID.Trim()
+    if ($ssidAsPassword.Length -ge 8 -and $ssidAsPassword.Length -le 63) {
+        [void]$passwords.Add($ssidAsPassword)
+    }
 
     # Common number patterns
     $numberPatterns = @(
@@ -865,58 +860,7 @@ function Generate-PasswordList {
         '999', '9999'
     )
 
-    # Years (current and recent)
-    $years = @(
-        '2024', '2023', '2022', '2021', '2020',
-        '2019', '2018', '2017', '2016', '2015'
-    )
-    $shortYears = @('24', '23', '22', '21', '20')
-
-    # Common suffixes and prefixes
-    $suffixes = @(
-        'wifi', 'web', 'admin', 'router',
-        'home', 'guest', 'private', 'public',
-        'pass', 'pwd', 'password'
-    )
-
-    # Generate SSID-based combinations
-    foreach ($base in $basePatterns) {
-        # Basic number combinations
-        foreach ($num in $numberPatterns) {
-            $pattern = "$base$num"
-            if ($pattern.Length -ge 8 -and $pattern.Length -le 63) {
-                [void]$passwords.Add($pattern)
-            }
-        }
-
-        # Year combinations
-        foreach ($year in $years) {
-            $patterns = @(
-                "$base$year",
-                "$year$base"
-            )
-            foreach ($pattern in $patterns) {
-                if ($pattern.Length -ge 8 -and $pattern.Length -le 63) {
-                    [void]$passwords.Add($pattern)
-                }
-            }
-        }
-
-        # Suffix combinations
-        foreach ($suffix in $suffixes) {
-            $patterns = @(
-                "$base$suffix",
-                "$suffix$base"
-            )
-            foreach ($pattern in $patterns) {
-                if ($pattern.Length -ge 8 -and $pattern.Length -le 63) {
-                    [void]$passwords.Add($pattern)
-                }
-            }
-        }
-    }
-
-    # Load and process wordlists from subfolder
+    # Load and process wordlists from subfolder (non-name passwords only)
     $listsFolder = Join-Path $CONFIG.LogDirectory "lists"
     if (Test-Path $listsFolder) {
         Get-ChildItem -Path $listsFolder -Filter "*.txt" | ForEach-Object {
